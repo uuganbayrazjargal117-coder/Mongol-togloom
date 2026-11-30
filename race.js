@@ -9,12 +9,14 @@ import {
 } from './race-logic.mjs';
 import { createHorseCameraController,horseCameraBounds } from './horse-camera.mjs';
 import {createHorseMultiplayer} from './race-multiplayer.mjs';
+import {HORSE_PROVERBS,quizRequired} from './race-proverbs.mjs';
 const $=id=>document.getElementById(id);
 const palette=['#ef3836','#f3d029','#3d8dde','#eb97b2','#318439','#191e58','#e45433','#58c5c8','#25a8df','#68261d','#f2b653','#a2a9dc'];
 const names=['Морь','Тэмээ','Хонь','Ямаа'];
 // The two narrow sides are horse/camel; broad sides are sheep/goat.
 const sideAngles=[Math.PI/2,-Math.PI/2,0,Math.PI];
 let boneSurface,geometry,board,tray,trackCamera,trackCameraBounds=null,lastCameraFrame=0,racers=[],bones=[],track=new THREE.Group(),trackPath=[],horseCategory=null,current=0,length=18,ranking=[],busy=false,active=false,throwMotion=null,moveMotion=null,turnMotion=null,localAnimation=null,localRun=0,localEndReason=null;
+let localPersonalTurns=[],localQuiz=null,localQuizHistory=[],localQuizFeedbackTimer=null,localQuizSubmitted=false;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const multiplayerMode=new URLSearchParams(location.search).get('lan')==='1';
 let multiplayer=null,raceReady=false,networkBoardGame=null;
@@ -61,6 +63,9 @@ function showLocalGameOver(){
 }
 function endLocalGame(){
  if(!active)return;
+ if(typeof clearTimeout==='function'){clearTimeout(localQuizFeedbackTimer);localQuizFeedbackTimer=null;}
+ if($('proverb-question').open)$('proverb-question').close();
+ localQuiz=null;localQuizSubmitted=false;
  active=false;localEndReason=ranking.length===0?'ended-early':'ended-by-player';localRun++;
  localAnimation?.abort();localAnimation=null;cancelRaceAnimations();
  $('throw').disabled=true;$('end-game').hidden=true;$('new-game').disabled=false;
@@ -137,6 +142,7 @@ async function applyHorseState(state,{animate,signal}){
   : 'Waiting for the current player to throw.';
  if(state.finished)renderGameOver({players:state.players,ranking:state.ranking,trackLength:state.trackLength,endReason:state.endReason,horseCategory:state.horseCategory});
  else $('game-over').hidden=true;
+  synchronizeQuizModal(state);
 }
 function surface(id){
  const host=$(id),scene=new THREE.Scene(),camera=new THREE.OrthographicCamera(-10,10,6,-6,.1,100);
@@ -247,12 +253,147 @@ function start(){
  if(!isValidHorseRaceSelection(category,selectedLength)){$('begin').disabled=true;return;}
  let n=Math.max(1,Math.min(12,Math.floor(Number($('race-players').value)||2)));$('race-players').value=n;
  horseCategory=category;length=selectedLength;ranking=[];current=0;active=true;localRun++;localEndReason=null;
+ localPersonalTurns=Array.from({length:n},()=>1);localQuiz=null;localQuizHistory=[];localQuizSubmitted=false;
+ clearTimeout(localQuizFeedbackTimer);localQuizFeedbackTimer=null;
+ if($('proverb-question').open)$('proverb-question').close();
  $('game-over').hidden=true;$('end-game').hidden=false;$('end-game').disabled=false;makeBoard(n);
  bones.forEach((m,i)=>{m.position.set((1.5-i)*1.28,.5,0);m.rotation.set(0,0,sideAngles[i]);});
  $('face-labels').replaceChildren(...names.map(name=>{const label=document.createElement('span');label.textContent=name;return label;}));
  $('track-label').textContent=trackDescription(horseCategory,length);$('race-setup').hidden=true;$('throw').disabled=false;$('result').textContent='Дөрвөн шагай хаяж уралдаарай.';update();
 }
-function next(){if(busy||!active)return;do{current=(current+1)%racers.length;}while(racers[current].finished);$('throw').disabled=false;update();$('throw').focus();}
+function next(){
+ if(busy||!active)return;
+ if(!racers[current].finished)localPersonalTurns[current]++;
+ do{current=(current+1)%racers.length;}while(racers[current].finished);
+ beginLocalEligibleTurn();
+}
+function repeatKey(question){return question.id==='q28'||question.id==='q32'?'q28-q32':question.id;}
+function selectLocalQuiz(){
+ const keys=new Set(localQuizHistory.map(repeatKey));
+ let available=HORSE_PROVERBS.filter(q=>!keys.has(repeatKey(q)));
+ if(!available.length)available=[...HORSE_PROVERBS];
+ const question=available[Math.floor(Math.random()*available.length)];
+ localQuizHistory.push(question);
+ const choices=[...question.choices];
+ for(let i=choices.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[choices[i],choices[j]]=[choices[j],choices[i]];}
+ localQuiz={questionId:question.id,question:question.question,choices,correct:question.correct,completed:question.completed,turnId:localRun+':'+localPersonalTurns[current]+':'+Date.now(),answered:false};
+ return question;
+}
+function closeQuizAfterFeedback(){
+ clearTimeout(localQuizFeedbackTimer);
+ localQuizFeedbackTimer=setTimeout(()=>{
+  localQuizFeedbackTimer=null;
+  if(!active||multiplayerMode)return;
+  $('proverb-question').close();
+  localQuiz=null;localQuizSubmitted=false;
+  if(currentQuizWasIncorrect)advanceLocalAfterSkippedQuiz();
+  else currentQuizWasIncorrect=false;
+ },2000);
+}
+let currentQuizWasIncorrect=false;
+function advanceLocalAfterSkippedQuiz(){
+ if(!active)return;
+ busy=false;
+ localPersonalTurns[current]++;
+ do{current=(current+1)%racers.length;}while(racers[current].finished);
+ beginLocalEligibleTurn();
+}
+function beginLocalEligibleTurn(){
+ if(!active)return;
+ if(racers[current].finished){advanceLocalAfterSkippedQuiz();return;}
+ if(quizRequired(localPersonalTurns[current])){
+  busy=true;$('throw').disabled=true;
+  selectLocalQuiz();showLocalQuiz();
+ }else{
+  busy=false;$('throw').disabled=false;update();$('throw').focus();
+ }
+}
+function showLocalQuiz(){
+ const q=localQuiz;
+ $('proverb-player').textContent=`Тоглогч ${current+1}`;
+ $('proverb-turn').textContent=`Хувийн ээлж ${localPersonalTurns[current]}`;
+ $('proverb-text').textContent=q.question;
+ $('proverb-feedback').textContent='';
+ $('proverb-feedback').className='';
+ $('proverb-completed').hidden=true;$('proverb-completed').textContent='';
+ $('proverb-choices').replaceChildren(...q.choices.map(answer=>{
+  const button=document.createElement('button');button.type='button';button.className='quiz-option';button.textContent=answer;
+  button.onclick=()=>submitLocalQuiz(answer,button);return button;
+ }));
+ if(!$('proverb-question').open)$('proverb-question').showModal();
+}
+function submitLocalQuiz(answer,button){
+ if(!localQuiz||localQuiz.answered||localQuizSubmitted)return;
+ localQuizSubmitted=true;localQuiz.answered=true;
+ const correct=answer===localQuiz.correct;
+ currentQuizWasIncorrect=!correct;
+ [...$('proverb-choices').children].forEach(choice=>{
+  choice.disabled=true;
+  if(choice.textContent===localQuiz.correct)choice.classList.add('correct');
+  if(choice===button&&!correct)choice.classList.add('incorrect');
+ });
+ $('proverb-feedback').textContent=correct?'Зөв хариуллаа!\nШагай шидэх эрх нээгдлээ.':'Буруу хариуллаа!\nЭнэ ээлж өнжинө.';
+ $('proverb-feedback').className=correct?'quiz-feedback-correct':'quiz-feedback-incorrect';
+ $('proverb-completed').hidden=false;$('proverb-completed').textContent=localQuiz.completed;
+ closeQuizAfterFeedback();
+ if(correct){
+  busy=false;$('throw').disabled=false;localQuiz.throwUnlocked=true;
+ }else{
+  busy=true;$('throw').disabled=true;
+ }
+}
+let networkQuizSubmitted=false,networkQuizTimer=null,networkQuizTurnId=null;
+function synchronizeQuizModal(state){
+ if(!state?.pendingQuiz||state.finished){
+  clearTimeout(networkQuizTimer);networkQuizTimer=null;networkQuizTurnId=null;networkQuizSubmitted=false;
+  if($('proverb-question').open)$('proverb-question').close();
+  return;
+ }
+ const quiz=state.pendingQuiz;
+ const isOwner=Boolean(multiplayer?.isPlayer?.(quiz.playerId));
+ const player=state.players.find(p=>p.id===quiz.playerId);
+ if(!quiz.answered){
+  networkQuizSubmitted=false;
+  if(networkQuizTurnId===quiz.turnId)return;
+  networkQuizTurnId=quiz.turnId;
+  $('proverb-player').textContent=player?.name??'Тоглогч';
+  $('proverb-turn').textContent=`Хувийн ээлж ${quiz.personalTurn}`;
+  $('proverb-text').textContent=quiz.question;
+  $('proverb-feedback').textContent=isOwner?'':'['+ (player?.name??'Тоглогч') +' зүйр цэцэн үгийн асуултад хариулж байна.]';
+  $('proverb-feedback').className=isOwner?'':'quiz-feedback-incorrect';
+  $('proverb-completed').hidden=true;
+  $('proverb-choices').replaceChildren(...quiz.choices.map(answer=>{
+   const button=document.createElement('button');button.type='button';button.className='quiz-option';button.textContent=answer;
+   button.disabled=!isOwner;
+   button.onclick=()=>{
+    if(networkQuizSubmitted||!isOwner)return;
+    networkQuizSubmitted=true;
+    [...$('proverb-choices').children].forEach(choice=>choice.disabled=true);
+    multiplayer.requestAnswer(answer);
+   };
+   return button;
+  }));
+  if(!$('proverb-question').open)$('proverb-question').showModal();
+  return;
+ }
+ if(networkQuizTurnId!==quiz.turnId)return;
+ [...$('proverb-choices').children].forEach(choice=>{
+  choice.disabled=true;
+  if(choice.textContent===quiz.correctAnswer)choice.classList.add('correct');
+  if(choice.textContent===quiz.selectedAnswer&&quiz.result==='incorrect')choice.classList.add('incorrect');
+ });
+ $('proverb-feedback').textContent=quiz.result==='correct'
+  ?'Зөв хариуллаа!\nШагай шидэх эрх нээгдлээ.'
+  :'Буруу хариуллаа!\nЭнэ ээлж өнжинө.';
+ $('proverb-feedback').className=quiz.result==='correct'?'quiz-feedback-correct':'quiz-feedback-incorrect';
+ $('proverb-completed').hidden=false;$('proverb-completed').textContent=quiz.completed;
+ clearTimeout(networkQuizTimer);
+ networkQuizTimer=setTimeout(()=>{
+  networkQuizTimer=null;
+  if($('proverb-question').open)$('proverb-question').close();
+  networkQuizSubmitted=false;
+ },2000);
+}
 function animateThrow(faces){return new Promise(resolve=>{throwMotion={start:performance.now(),duration:THROW_DURATION,faces,resolve};});}
 function animateTurn(horse,position){return new Promise(resolve=>{turnMotion={start:performance.now(),duration:reduced?150:700,horse,from:facingRotation(position,false),to:facingRotation(position,true),resolve};});}
 async function animateHorse(horse,target,signal){
@@ -264,7 +405,8 @@ async function animateHorse(horse,target,signal){
 function cancelRaceAnimations(){const oldThrow=throwMotion,oldMove=moveMotion,oldTurn=turnMotion;throwMotion=null;moveMotion=null;turnMotion=null;oldThrow?.resolve();oldMove?.resolve();oldTurn?.resolve();busy=false;}
 async function roll(){
  if(multiplayerMode){multiplayer?.requestThrow();return;}
- if(!active||busy)return;
+ if(!active||busy||localQuiz&&!localQuiz.throwUnlocked)return;
+ if(localQuiz?.throwUnlocked)localQuiz=null;
  const generation=localRun,animation=new AbortController();localAnimation=animation;
  busy=true;$('throw').disabled=true;$('new-game').disabled=true;$('result').textContent='Дөрвөн шагай хаяж байна…';
  $('face-labels').replaceChildren(...names.map(()=>{const label=document.createElement('span');label.textContent='…';return label;}));
@@ -337,4 +479,5 @@ if(multiplayerMode){
  else $('result').textContent='Server unavailable. Open the race through the multiplayer lobby.';
 }
 setupHandThrow({noun:'шагай',canThrow:()=>multiplayerMode?Boolean(multiplayer?.canThrow()):active&&!busy&&$('race-setup').hidden,throwDice:roll});
+$('proverb-question').addEventListener('cancel',event=>event.preventDefault());
 init().then(loaded=>{if(loaded){raceReady=true;$('begin').disabled=!isValidHorseRaceSelection($('horse-category').value,Number($('track-length').value));multiplayer?.ready();}});

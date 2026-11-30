@@ -244,7 +244,17 @@ test('the final shagai is not a finish and manually ending there declares no win
     const animating = horseState(guest, snapshot => snapshot?.lastThrow?.sequence === i + 1 && snapshot.phase === 'animating');
     assert.equal((await emit(actor, 'horse:throw', request(before))).ok, true);
     await animating;
-    state = await horseState(host, snapshot => snapshot?.lastThrow?.sequence === i + 1 && snapshot.phase === 'ready');
+    state = await horseState(host, snapshot => snapshot?.lastThrow?.sequence === i + 1 && snapshot.phase !== 'animating');
+    if (state.pendingQuiz?.answered === false) {
+      const { QUESTIONS } = require('../horse-proverbs.cjs');
+      const pending = state.pendingQuiz;
+      const owner = pending.playerId === host.session.playerId ? host : guest;
+      const question = QUESTIONS.find(item => item.id === pending.questionId);
+      assert.equal((await emit(owner, 'horse:answer', {
+        gameId: state.id, turnId: pending.turnId, questionId: pending.questionId, answer: question.correct
+      })).ok, true);
+      state = await horseState(host, snapshot => snapshot?.phase === 'ready');
+    }
   }
   const horse = state.players.find(player => player.id === host.session.playerId);
   assert.equal(horse.position, state.trackLength);
@@ -365,7 +375,17 @@ test('Horse Racing lobby, authoritative throws, movement, turns and full ranking
         assert.equal(expected.position, 21); assert.equal(previous.position, 18);
         assert.deepEqual(state.ranking, [racer.session.playerId]); assert.equal(state.winnerId, racer.session.playerId);
       }
-      const after = await horseState(racer, s => s?.lastThrow?.sequence === i + 1 && s.phase !== 'animating');
+      let after = await horseState(racer, s => s?.lastThrow?.sequence === i + 1 && s.phase !== 'animating');
+      if (after.pendingQuiz?.answered === false) {
+        const { QUESTIONS } = require('../horse-proverbs.cjs');
+        const pending = after.pendingQuiz;
+        const owner = pending.playerId === racer.session.playerId ? racer : guest;
+        const question = QUESTIONS.find(item => item.id === pending.questionId);
+        assert.equal((await emit(owner, 'horse:answer', {
+          gameId: after.id, turnId: pending.turnId, questionId: pending.questionId, answer: question.correct
+        })).ok, true);
+        after = await horseState(racer, s => s?.id === after.id && s.phase === 'ready');
+      }
       const peer = await horseState(guest, s => s?.lastThrow?.sequence === i + 1 && s.phase !== 'animating');
       assert.deepEqual(after, peer);
       if (i < throws.length - 1) {

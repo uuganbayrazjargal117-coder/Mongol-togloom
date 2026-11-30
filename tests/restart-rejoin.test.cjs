@@ -101,10 +101,39 @@ test('Horse restart clears a nonempty final ranking and winner', async t => {
   const { host, guest, event } = await fixture(t, 'horse', 20);
   assert.equal(host.state.finishPosition, 21);
   for (let i = 0; i < 12; i++) {
-    const actor = i % 2 ? guest : host;
-    if (actor.state.phase !== 'ready') await next(actor, event, s => s.phase === 'ready');
+    let state = host.state;
+    if (state.finished) break;
+    if (host.state.phase !== 'ready' && !host.state.finished) {
+      await next(host, event, s => s.phase === 'ready' || s.finished);
+    }
+    state = host.state;
+    if (state.finished) break;
+    if (state.pendingQuiz?.answered === false) {
+      const { QUESTIONS } = require('../horse-proverbs.cjs');
+      const pending = state.pendingQuiz;
+      const owner = pending.playerId === host.session.playerId ? host : guest;
+      const question = QUESTIONS.find(item => item.id === pending.questionId);
+      assert.equal((await emit(owner, 'horse:answer', {
+        gameId: state.id, turnId: pending.turnId, questionId: pending.questionId, answer: question.correct
+      })).ok, true);
+      if (host.state.phase !== 'ready') await next(host, event, s => s.phase === 'ready');
+    }
+    state = host.state;
+    const actor = state.currentPlayerId === host.session.playerId ? host : guest;
     const peer = next(actor === host ? guest : host, event, s => s.phase === 'animating');
-    assert.equal((await emit(actor, 'horse:throw', action(actor.state))).ok, true); await peer;
+    assert.equal((await emit(actor, 'horse:throw', action(state))).ok, true); await peer;
+    await next(host, event, s => s.pendingQuiz || s.phase === 'ready' || s.finished);
+    state = host.state;
+    if (state.pendingQuiz?.answered === false) {
+      const { QUESTIONS } = require('../horse-proverbs.cjs');
+      const pending = state.pendingQuiz;
+      const owner = pending.playerId === host.session.playerId ? host : guest;
+      const question = QUESTIONS.find(item => item.id === pending.questionId);
+      assert.equal((await emit(owner, 'horse:answer', {
+        gameId: state.id, turnId: pending.turnId, questionId: pending.questionId, answer: question.correct
+      })).ok, true);
+      if (host.state.phase !== 'ready') await next(host, event, s => s.phase === 'ready');
+    }
   }
   assert.equal(host.state.finished, true); assert.equal(host.state.ranking.length, 2);
   assert.ok(host.state.winnerId);
