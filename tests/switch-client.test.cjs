@@ -30,7 +30,7 @@ for (const type of ['alag', 'horse']) test(type + ' switch cancels old client wo
   socket.receive('game:switched', { previousGameId: 'old', gameId: 'new', targetGame: target });
   const page = target === 'horse' ? 'race.html?lan=1' : 'turtle.html?lan=1';
   assert.deepEqual(paths, [page]); assert.equal(client.canRestart(), false); assert.equal(client.canSwitch(), false);
-  assert.match(messages[0], /Host/); assert.deepEqual(JSON.parse(stored.get('lan-current-game')), { gameId: 'new', gameType: target });
+  assert.match(messages[0], /Өрөөний эзэн/); assert.deepEqual(JSON.parse(stored.get('lan-current-game')), { gameId: 'new', gameType: target });
   ack(null, { ok: false, error: 'stale' }); release(); await tick();
   socket.receive(event, state); socket.receive('game:switched', { previousGameId: 'old', gameId: 'new', targetGame: target });
   assert.deepEqual(paths, [page]); assert.equal(messages.some(s => s === 'stale'), false);

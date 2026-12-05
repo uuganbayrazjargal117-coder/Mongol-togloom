@@ -43,7 +43,7 @@ test('Horse Racing client restores session and gates buttons/gestures to the aut
   assert.equal(socket.requests[0].name, 'horse:throw');
   assert.equal('faces' in socket.requests[0].payload, false); assert.equal('position' in socket.requests[0].payload, false);
   socket.requests[0].ack(null, { ok: false, error: 'Rejected by server' });
-  assert.equal(statuses.at(-1), 'Rejected by server');
+  assert.equal(statuses.at(-1), 'Үйлдлийг гүйцэтгэж чадсангүй. Дахин оролдоно уу.');
   socket.connected = false; socket.receive('disconnect');
   assert.equal(client.canThrow(), false); assert.equal(controls.canThrow, false);
 });

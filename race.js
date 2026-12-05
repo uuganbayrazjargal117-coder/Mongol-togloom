@@ -16,9 +16,10 @@ const names=['Морь','Тэмээ','Хонь','Ямаа'];
 // The two narrow sides are horse/camel; broad sides are sheep/goat.
 const sideAngles=[Math.PI/2,-Math.PI/2,0,Math.PI];
 let boneSurface,geometry,board,tray,trackCamera,trackCameraBounds=null,lastCameraFrame=0,racers=[],bones=[],track=new THREE.Group(),trackPath=[],horseCategory=null,current=0,length=18,ranking=[],busy=false,active=false,throwMotion=null,moveMotion=null,turnMotion=null,localAnimation=null,localRun=0,localEndReason=null;
-let localPersonalTurns=[],localQuiz=null,localQuizHistory=[],localQuizFeedbackTimer=null,localQuizSubmitted=false;
+let localThrowsSinceLastQuiz=[],localQuiz=null,localQuizHistory=[],localQuizFeedbackTimer=null,localQuizSubmitted=false;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const multiplayerMode=new URLSearchParams(location.search).get('lan')==='1';
+if(multiplayerMode)document.body?.classList?.add('lan-mode');
 let multiplayer=null,raceReady=false,networkBoardGame=null;
 
 function showNetworkFaces(faces){
@@ -82,13 +83,14 @@ function renderNetworkControls({state,playerId,canThrow,canRestart=false,canEnd=
  $('winner-announcement').hidden=!state.ranking.length;
  $('winner-announcement').textContent=state.ranking.length
   ?`${finishTitle(1)}: ${state.players.find(p=>p.id===state.ranking[0])?.name??'—'}`:'';
- const currentPlayer=state.players.find(p=>p.id===state.currentPlayerId);
- $('turn').textContent=state.finished?'Race finished':currentPlayer?`${currentPlayer.name} · Seat ${currentPlayer.seat+1}`:'Waiting for players to reconnect';
+ const turnPlayerId=state.pendingQuiz&&!state.pendingQuiz.answered?state.pendingQuiz.playerId:state.currentPlayerId;
+ const currentPlayer=state.players.find(p=>p.id===turnPlayerId);
+ $('turn').textContent=state.finished?'Уралдаан дууслаа':currentPlayer?`${currentPlayer.name} · ${currentPlayer.seat+1}-р суудал`:'Тоглогчдыг дахин холбогдохыг хүлээж байна';
  $('race-scores').replaceChildren(...state.players.map(p=>{
-  const row=document.createElement('div');row.className='race-score'+(p.id===state.currentPlayerId&&!state.finished?' active':'');
+  const row=document.createElement('div');row.className='race-score'+(p.id===turnPlayerId&&!state.finished?' active':'');
   const label=document.createElement('span');label.className='player-name';
   const dot=document.createElement('i');dot.className='swatch';dot.style.background=palette[state.players.indexOf(p)];
-  label.append(dot,document.createTextNode(`${p.name} · Seat ${p.seat+1}${p.id===playerId?' (You)':''}${p.connected?'':' · offline'}`));
+  label.append(dot,document.createTextNode(`${p.name} · ${p.seat+1}-р суудал${p.id===playerId?' · Та':''}${p.id===state.hostId?' · Эзэн':''}${p.connected?'':' · Холболт тасарсан'}`));
   const score=document.createElement('strong');const rank=state.ranking.indexOf(p.id);
   score.textContent=rank>=0?finishTitle(rank+1):horseProgressLabel(p.position,state.trackLength,p.finished);
   row.append(label,score);return row;
@@ -137,9 +139,9 @@ async function applyHorseState(state,{animate,signal}){
  update();
  const actor=last&&state.players.find(p=>p.id===last.playerId);
  $('result').textContent=state.finished
-  ? 'Final ranking: '+state.ranking.map((id,i)=>`${finishTitle(i+1)} — ${state.players.find(p=>p.id===id).name}`).join(' · ')
+  ? 'Эцсийн байр: '+state.ranking.map((id,i)=>`${finishTitle(i+1)} — ${state.players.find(p=>p.id===id).name}`).join(' · ')
   :last?`${actor.name}: ${last.different?'Дөрвөн бэрх!':last.horses+' морь'} · +${last.steps} · ${horseProgressLabel(last.position,length,last.position>=(state.finishPosition??horseFinishPosition(length)))}`
-  : 'Waiting for the current player to throw.';
+  : `Тоглогч ${state.players.find(p=>p.id===state.currentPlayerId)?.name??''} дөрвөн шагай хаяхыг хүлээж байна.`;
  if(state.finished)renderGameOver({players:state.players,ranking:state.ranking,trackLength:state.trackLength,endReason:state.endReason,horseCategory:state.horseCategory});
  else $('game-over').hidden=true;
   synchronizeQuizModal(state);
@@ -253,7 +255,7 @@ function start(){
  if(!isValidHorseRaceSelection(category,selectedLength)){$('begin').disabled=true;return;}
  let n=Math.max(1,Math.min(12,Math.floor(Number($('race-players').value)||2)));$('race-players').value=n;
  horseCategory=category;length=selectedLength;ranking=[];current=0;active=true;localRun++;localEndReason=null;
- localPersonalTurns=Array.from({length:n},()=>1);localQuiz=null;localQuizHistory=[];localQuizSubmitted=false;
+ localThrowsSinceLastQuiz=Array.from({length:n},()=>0);localQuiz=null;localQuizHistory=[];localQuizSubmitted=false;
  clearTimeout(localQuizFeedbackTimer);localQuizFeedbackTimer=null;
  if($('proverb-question').open)$('proverb-question').close();
  $('game-over').hidden=true;$('end-game').hidden=false;$('end-game').disabled=false;makeBoard(n);
@@ -263,11 +265,10 @@ function start(){
 }
 function next(){
  if(busy||!active)return;
- if(!racers[current].finished)localPersonalTurns[current]++;
  do{current=(current+1)%racers.length;}while(racers[current].finished);
  beginLocalEligibleTurn();
 }
-function repeatKey(question){return question.id==='q28'||question.id==='q32'?'q28-q32':question.id;}
+function repeatKey(question){return question.id;}
 function selectLocalQuiz(){
  const keys=new Set(localQuizHistory.map(repeatKey));
  let available=HORSE_PROVERBS.filter(q=>!keys.has(repeatKey(q)));
@@ -276,7 +277,7 @@ function selectLocalQuiz(){
  localQuizHistory.push(question);
  const choices=[...question.choices];
  for(let i=choices.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[choices[i],choices[j]]=[choices[j],choices[i]];}
- localQuiz={questionId:question.id,question:question.question,choices,correct:question.correct,completed:question.completed,turnId:localRun+':'+localPersonalTurns[current]+':'+Date.now(),answered:false};
+ localQuiz={questionId:question.id,question:question.question,choices,correct:question.correct,completed:question.completed,turnId:localRun+':'+localThrowsSinceLastQuiz[current]+':'+Date.now(),answered:false};
  return question;
 }
 function closeQuizAfterFeedback(){
@@ -294,14 +295,13 @@ let currentQuizWasIncorrect=false;
 function advanceLocalAfterSkippedQuiz(){
  if(!active)return;
  busy=false;
- localPersonalTurns[current]++;
  do{current=(current+1)%racers.length;}while(racers[current].finished);
  beginLocalEligibleTurn();
 }
 function beginLocalEligibleTurn(){
  if(!active)return;
  if(racers[current].finished){advanceLocalAfterSkippedQuiz();return;}
- if(quizRequired(localPersonalTurns[current])){
+ if(quizRequired(localThrowsSinceLastQuiz[current])){
   busy=true;$('throw').disabled=true;
   selectLocalQuiz();showLocalQuiz();
  }else{
@@ -311,7 +311,7 @@ function beginLocalEligibleTurn(){
 function showLocalQuiz(){
  const q=localQuiz;
  $('proverb-player').textContent=`Тоглогч ${current+1}`;
- $('proverb-turn').textContent=`Хувийн ээлж ${localPersonalTurns[current]}`;
+ $('proverb-turn').textContent=`Бодит шидэлт ${localThrowsSinceLastQuiz[current]}`;
  $('proverb-text').textContent=q.question;
  $('proverb-feedback').textContent='';
  $('proverb-feedback').className='';
@@ -326,6 +326,7 @@ function submitLocalQuiz(answer,button){
  if(!localQuiz||localQuiz.answered||localQuizSubmitted)return;
  localQuizSubmitted=true;localQuiz.answered=true;
  const correct=answer===localQuiz.correct;
+ localThrowsSinceLastQuiz[current]=0;
  currentQuizWasIncorrect=!correct;
  [...$('proverb-choices').children].forEach(choice=>{
   choice.disabled=true;
@@ -357,7 +358,7 @@ function synchronizeQuizModal(state){
   if(networkQuizTurnId===quiz.turnId)return;
   networkQuizTurnId=quiz.turnId;
   $('proverb-player').textContent=player?.name??'Тоглогч';
-  $('proverb-turn').textContent=`Хувийн ээлж ${quiz.personalTurn}`;
+  $('proverb-turn').textContent=`Бодит шидэлт ${quiz.throwsSinceLastQuiz}`;
   $('proverb-text').textContent=quiz.question;
   $('proverb-feedback').textContent=isOwner?'':'['+ (player?.name??'Тоглогч') +' зүйр цэцэн үгийн асуултад хариулж байна.]';
   $('proverb-feedback').className=isOwner?'':'quiz-feedback-incorrect';
@@ -421,6 +422,7 @@ async function roll(){
   await animateHorse(racer,result,animation.signal);
   if(animation.signal.aborted||generation!==localRun)return;
   racer.position=result.position;racer.hasThrown=true;racer.facingForward=result.facingForward;
+  localThrowsSinceLastQuiz[current]++;
   let message=`Тоглогч ${current+1}: `+(result.different?'Дөрвөн бэрх! 4 алхам.':result.firstThrow?`${result.horses} морь · эхний хаялт.`:`${result.horses} морь буулаа.`);
   if(result.position===length)message+=' Сүүлийн шагайд хүрлээ. Бариа нэг алхмын цаана.';
   else if(result.position<length&&result.steps===0)message+=' Байрандаа үлдэнэ.';
@@ -474,9 +476,9 @@ async function init(){try{const response=await fetch('./race-bone.json');if(!res
  }catch(e){console.error(e);$('loading').textContent='3D дүрслэл ачаалсангүй. Хуудсыг дахин нээнэ үү.';$('begin').textContent='Ачаалж чадсангүй';}}
 if(multiplayerMode){
  $('race-setup').hidden=true;$('new-game').disabled=true;
- $('result').textContent='Connecting to Horse Racing...';
+ $('result').textContent='Холбогдож байна…';
  if(typeof io==='function'){multiplayer=createHorseMultiplayer({applyState:applyHorseState,renderControls:renderNetworkControls,cancelAnimations:cancelRaceAnimations,onStatus:text=>{$('result').textContent=text;}});mountGameSwitch(multiplayer);}
- else $('result').textContent='Server unavailable. Open the race through the multiplayer lobby.';
+ else $('result').textContent='Серверт холбогдох боломжгүй байна. Олон төхөөрөмжийн өрөөнөөс уралдаанаа нээнэ үү.';
 }
 setupHandThrow({noun:'шагай',canThrow:()=>multiplayerMode?Boolean(multiplayer?.canThrow()):active&&!busy&&$('race-setup').hidden,throwDice:roll});
 $('proverb-question').addEventListener('cancel',event=>event.preventDefault());

@@ -5,6 +5,7 @@ import { playDiceSound } from './dice-audio.js';
 import { ALAG_GROUPS, eligibleGroups } from './alag-rules.mjs';
 import { createAlagMultiplayer, syncAlagBoard } from './alag-multiplayer.mjs';
 const lan=new URLSearchParams(location.search).get('lan')==='1';
+if(lan)document.body?.classList?.add('lan-mode');
 let multiplayer=null,lanState=null,lanId=null,diceAnimation=null,renderGameId=null;
 const $=id=>document.getElementById(id), groups=[];let scene,camera,renderer,geometry,meshes=[],count=2,player=0,scores=[],eliminated=[],rolled=0,mode='take',finished=false,rolling=false,started=false;
 const colors={back:0x68261d,leg:0xeb97b2,foot:0x318439,neck:0x191e58,head:0x58c5c8,eye:0xa2a9dc,ear:0x811c19,tail:0x382b25,heart:0xef3836,kidney:0xf3d029,bladder:0x3d8dde,fire:0xe45433,wood:0x25a8df,metal:0xf2b653,element:0x62b4f3};
@@ -91,13 +92,13 @@ function renderLanUI({state,playerId,canRoll,canSelect,canRestart=multiplayer?.c
   if(!state)return;
   lanState=state;lanId=playerId;
   const current=state.players.find(p=>p.id===state.currentPlayerId);
-  $('turn').textContent=state.finished?'Game finished':current ? current.name+' | Seat '+(current.seat+1) : 'Waiting for server';
+  $('turn').textContent=state.finished?'Тоглоом дууслаа':current ? current.name+' · '+(current.seat+1)+'-р суудал' : 'Серверийг хүлээж байна';
   $('scores').replaceChildren(...state.players.map(p=>{
     const el=document.createElement('div');
     el.className='score'+(p.id===state.currentPlayerId&&!state.finished?' active':'')+(p.eliminated?' eliminated':'');
     const label=document.createElement('span'),value=document.createElement('strong');
-    label.textContent=p.name+' | Seat '+(p.seat+1)+(p.id===lanId?' (You)':'')+(p.eliminated?' | eliminated':'');
-    value.textContent=p.score+' bones';el.append(label,value);return el;
+    label.textContent=p.name+' · '+(p.seat+1)+'-р суудал'+(p.id===lanId?' · Та':'')+(p.id===state.hostId?' · Эзэн':'')+(p.eliminated?' · Хасагдсан':'');
+    value.textContent=p.score+' шагай';el.append(label,value);return el;
   }));
   $('roll').disabled=!canRoll;
  if(state){$('switch-game').hidden=state.hostId!==playerId;$('switch-game').disabled=!canSwitch;}
@@ -105,14 +106,14 @@ function renderLanUI({state,playerId,canRoll,canSelect,canRestart=multiplayer?.c
   document.querySelectorAll('#choices [data-group-id]').forEach(button=>{button.disabled=!canSelect(button.dataset.groupId);});
 }
 function describeLanState(state){
-  const name=id=>state.players.find(p=>p.id===id)?.name||'Player';
-  if(state.waitingForPlayers)return 'Waiting for a player to reconnect.';
-  if(state.lastAction?.kind==='skip'&&!state.rolled)return name(state.lastAction.playerId)+' is offline. Turn passed to '+name(state.currentPlayerId)+'.';
-  if(state.finished)return state.winners.length?'Winner'+(state.winners.length>1?'s':'')+': '+state.winners.map(id=>name(id)+' ('+state.players.find(p=>p.id===id).score+')').join(', '):'Game finished.';
-  if(state.lastAction?.kind==='return')return name(state.lastAction.playerId)+' returned '+state.lastAction.amount+' bones automatically. Next turn: '+name(state.currentPlayerId)+'.';
-  if(state.lastAction?.kind==='eliminate')return name(state.lastAction.playerId)+' was eliminated: not enough bones to return. Next turn: '+name(state.currentPlayerId)+'.';
-  if(state.rolled)return state.rolled+' rolled. '+name(state.currentPlayerId)+' can take one highlighted group.';
-  return 'Waiting for '+name(state.currentPlayerId)+' to roll.';
+  const name=id=>state.players.find(p=>p.id===id)?.name||'Тоглогч';
+  if(state.waitingForPlayers)return 'Тоглогч дахин холбогдохыг хүлээж байна.';
+  if(state.lastAction?.kind==='skip'&&!state.rolled)return name(state.lastAction.playerId)+' холболтгүй байна. Ээлж '+name(state.currentPlayerId)+'-д шилжлээ.';
+  if(state.finished)return state.winners.length?'Ялагч'+(state.winners.length>1?'ид':'')+': '+state.winners.map(id=>name(id)+' ('+state.players.find(p=>p.id===id).score+' шагай)').join(', '):'Тоглоом дууслаа.';
+  if(state.lastAction?.kind==='return')return name(state.lastAction.playerId)+' '+state.lastAction.amount+' шагайг автоматаар буцаан өрлөө. Дараагийн ээлж: '+name(state.currentPlayerId)+'.';
+  if(state.lastAction?.kind==='eliminate')return name(state.lastAction.playerId)+' буцаан өрөх шагай хүрэлцээгүй тул хасагдлаа. Дараагийн ээлж: '+name(state.currentPlayerId)+'.';
+  if(state.rolled)return state.rolled+' буулаа. '+name(state.currentPlayerId)+' гэрэлтсэн бүлгээс сонгоно уу.';
+  return name(state.currentPlayerId)+' шоо хаяхыг хүлээж байна.';
 }
 function refreshLanUI(){
   if(multiplayer)renderLanUI({state:lanState,playerId:lanId,canRoll:multiplayer.canRoll(),canSelect:multiplayer.canSelect});
@@ -126,7 +127,7 @@ async function applyLanState(state,{animate,signal}){
   $('start-screen').hidden=true;
   rolled=0;update();refreshLanUI();
   if(animate&&state.lastRoll){
-    rolling=true;$('message').textContent='Rolling dice...';
+    rolling=true;$('message').textContent='Шоо өнхөрч байна…';
     try{await animateDie(state.lastRoll.value,{signal});}finally{rolling=false;}
   }else if(state.lastRoll)setDie(state.lastRoll.value);
   if(signal?.aborted)return;
@@ -136,8 +137,8 @@ async function applyLanState(state,{animate,signal}){
 }
 if(lan){
   $('start-screen').hidden=true;$('restart').disabled=true;
-  $('message').textContent='Connecting to Alag Melkhii...';
+  $('message').textContent='Холбогдож байна…';
   if(typeof io==='function'){multiplayer=createAlagMultiplayer({applyState:applyLanState,renderControls:renderLanUI,cancelAnimations:()=>{diceAnimation?.cancel();rolling=false;},onStatus:text=>{$('message').textContent=text;}});mountGameSwitch(multiplayer);}
-  else $('message').textContent='Server unavailable. Open the game through the multiplayer lobby.';
+  else $('message').textContent='Серверт холбогдох боломжгүй байна. Олон төхөөрөмжийн өрөөнөөс тоглоомоо нээнэ үү.';
 }
 init().then(loaded=>{if(loaded)multiplayer?.ready();});

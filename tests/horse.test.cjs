@@ -53,14 +53,71 @@ test('Horse Racing first throw turns horses forward with the v3 movement counts'
   assert.equal(hasHorseMovement(0, subsequentHorse.position), true);
 });
 
-test('four-berkh remains distinct from four horses and keeps its four-space bonus', async () => {
+test('four-berkh remains distinct from four horses and applies the initial-rotation movement rule', async () => {
   const { advance } = await import('../race-logic.mjs');
   const berkh = advance({ position: 0, hasThrown: false, facingForward: false }, [0, 1, 2, 3], 12);
   const fourHorses = advance({ position: 0, hasThrown: false, facingForward: false }, [0, 0, 0, 0], 12);
+  const forwardBerkh = advance({ position: 5, hasThrown: true, facingForward: true }, [0, 1, 2, 3], 12);
   assert.equal(berkh.different, true);
-  assert.equal(berkh.steps, 4);
+  assert.equal(berkh.steps, 3);
+  assert.equal(berkh.position, 3);
+  assert.equal(forwardBerkh.steps, 4);
+  assert.equal(forwardBerkh.position, 9);
   assert.equal(fourHorses.different, false);
   assert.equal(fourHorses.steps, 3);
+});
+
+test('proverb banks retain exactly 34 matching, valid Mongolian questions', async () => {
+  const { QUESTIONS, quizRequired } = require('../horse-proverbs.cjs');
+  const { HORSE_PROVERBS } = await import('../race-proverbs.mjs');
+  assert.equal(QUESTIONS.length, 34);
+  assert.equal(HORSE_PROVERBS.length, 34);
+  assert.deepEqual(QUESTIONS.map(question => question.id), Array.from({ length: 34 }, (_, index) => `q${String(index + 1).padStart(2, '0')}`));
+  assert.deepEqual(HORSE_PROVERBS, QUESTIONS);
+  for (const question of QUESTIONS) {
+    assert.equal(question.choices.length, 2);
+    assert.notEqual(question.choices[0], question.choices[1]);
+    assert.ok(question.choices.includes(question.correct));
+    assert.equal(question.choices.filter(choice => choice === question.correct).length, 1);
+    assert.equal(question.completed, question.question.replace('___', question.correct));
+  }
+  assert.equal(QUESTIONS.find(question => question.id === 'q06').question, 'Муу явахад нөхөр олон, сайн явахад ___ олон.');
+  assert.equal(QUESTIONS.find(question => question.id === 'q34').correct, 'Зарахад');
+  assert.equal(QUESTIONS.some(question => question.id === 'q35'), false);
+  assert.equal(quizRequired(1), false);
+  assert.equal(quizRequired(4), false);
+  assert.equal(quizRequired(5), true);
+  assert.equal(quizRequired(10), true);
+  assert.equal(quizRequired(15), true);
+  assert.equal(quizRequired(20), true);
+});
+
+test('backward and forward horses use the complete corrected movement table', async () => {
+  const { advance } = await import('../race-logic.mjs');
+  const backward = [
+    [[1, 1, 1, 1], 0, false],
+    [[0, 1, 1, 1], 0, true],
+    [[0, 0, 1, 1], 1, true],
+    [[0, 0, 0, 1], 2, true],
+    [[0, 0, 0, 0], 3, true]
+  ];
+  for (const [faces, steps, facingForward] of backward) {
+    const result = advance({ position: 0, hasThrown: true, facingForward: false }, faces, 20);
+    assert.equal(result.steps, steps);
+    assert.equal(result.facingForward, facingForward);
+  }
+  const forward = [
+    [[1, 1, 1, 1], 0],
+    [[0, 1, 1, 1], 1],
+    [[0, 0, 1, 1], 2],
+    [[0, 0, 0, 1], 3],
+    [[0, 0, 0, 0], 4]
+  ];
+  for (const [faces, steps] of forward) {
+    const result = advance({ position: 5, hasThrown: true, facingForward: true }, faces, 20);
+    assert.equal(result.steps, steps);
+    assert.equal(result.facingForward, true);
+  }
 });
 
 test('horse age ranges convert to selectable distances, curved paths, titles and foal finish message', async () => {

@@ -34,6 +34,8 @@ aside,.race-panel{background:#ffedcce8!important;border:2px solid #9c6745!import
 dialog{background:#ffe3b2!important;color:#603a25!important;border:3px solid #89482b!important;border-radius:21px 17px 23px 19px!important;box-shadow:6px 8px 0 #603c2970!important;max-height:85dvh;overflow:auto}
 dialog::backdrop{background:#372014a8!important;backdrop-filter:blur(2px)}
 dialog h2{color:#703c23!important;font-family:Georgia,serif}
+dialog label{display:block;color:#65412c!important;font-weight:650;margin:10px 0 6px}
+dialog input,dialog select{max-width:100%;background:#fff4db!important;color:#51331f!important;border:2px solid #b67b51!important;border-radius:11px!important;padding:10px 12px!important}
 @media(max-width:600px){.start-card{padding:17px 19px!important}.start-card h2{font-size:26px!important}.start-card .player-picks button{width:35px!important;height:35px!important}}
 @media(max-height:680px){.start-card{padding:12px 22px!important}.start-card h2{font-size:26px!important;margin:4px 0 8px!important}.start-card>label{margin:6px 0 4px!important}.start-card #begin,.start-card #start{margin-top:8px!important}}
 
@@ -221,4 +223,41 @@ body.race-page .race-panel #result {
 }
 body.race-page .race-caption {
     display: none !important;
+}
+body.lobby-page #join.is-joined {
+  background: #356b3b !important;
+  color: #fff3d5 !important;
+  border-color: #24552c !important;
+}
+
+/* Multiplayer game HUD uses the same parchment panels as local play. */
+body.lan-mode aside,
+body.lan-mode .race-panel {
+  background: #ffedcce8 !important;
+  border: 2px solid #9c6745 !important;
+  border-radius: 18px 15px 19px 16px !important;
+  color: #5e3b26 !important;
+  box-shadow: 3px 4px 0 #8c593c55 !important;
+}
+body.lan-mode #scores .score.active,
+body.lan-mode #race-scores .race-score.active {
+  border: 2px solid #9b572f !important;
+  background: #eab970 !important;
+  color: #4c2d1d !important;
+  box-shadow: inset 4px 0 #ae5738 !important;
+  font-weight: 750 !important;
+}
+body.lan-mode #turn {
+  color: #713e24 !important;
+  overflow-wrap: anywhere;
+}
+body.lan-mode #message,
+body.lan-mode #result { overflow-wrap: anywhere; }
+body.lan-mode #switch-dialog,
+body.lan-mode #end-game-confirmation {
+  width: min(520px, calc(100% - 28px));
+}
+@media (max-width: 550px) {
+  body.lan-mode #scores .score,
+  body.lan-mode #race-scores .race-score { min-width: 0; overflow-wrap: anywhere; }
 }

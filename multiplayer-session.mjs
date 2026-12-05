@@ -1,5 +1,32 @@
 import { createSessionStore } from './session-storage.mjs';
 import { isValidHorseRaceSelection } from './race-logic.mjs';
+const SERVER_ERROR_TEXT = {
+  'Game already started.': 'Тоглоом аль хэдийн эхэлсэн байна.',
+  'Enter a player name of 1–30 characters.': 'Тоглогчийн нэр 1–30 тэмдэгт байх ёстой.',
+  'The lobby is full (12 players maximum).': 'Өрөө дүүрсэн байна. Хамгийн ихдээ 12 тоглогч оролцоно.',
+  'Only the host can change settings before starting.': 'Эхлэхээс өмнө зөвхөн өрөөний эзэн тохиргоог өөрчилнө.',
+  'Choose a valid game, horse age category, and distance.': 'Тоглоом, морины насны ангилал болон замын зайг зөв сонгоно уу.',
+  'Only the lobby host can start the game.': 'Тоглоомыг зөвхөн өрөөний эзэн эхлүүлнэ.',
+  'The lobby has already started.': 'Өрөөний тоглоом аль хэдийн эхэлсэн байна.',
+  'Choose a valid horse age category and distance before starting.': 'Эхлэхээс өмнө морины насны ангилал болон замын зайг сонгоно уу.',
+  'Only the host can switch games.': 'Тоглоомыг зөвхөн өрөөний эзэн солино.',
+  'This switch request is stale or there is no active game.': 'Тоглоом солих хүсэлт хүчингүй эсвэл идэвхтэй тоглоом алга.',
+  'Choose another valid game, age category, and distance with at least two joined players.': 'Хоёроос доошгүй тоглогчтой байж, тоглоом, насны ангилал болон замын зайг зөв сонгоно уу.',
+  'Only the host can restart the game.': 'Тоглоомыг зөвхөн өрөөний эзэн дахин эхлүүлнэ.',
+  'This restart request is stale or there is no active game.': 'Дахин эхлүүлэх хүсэлт хүчингүй эсвэл идэвхтэй тоглоом алга.',
+  'You cannot roll now.': 'Одоо шоо хаях боломжгүй.',
+  'You cannot throw now. Wait for your current turn.': 'Одоо шагай хаях боломжгүй. Ээлжээ хүлээнэ үү.',
+  'You cannot select a group now.': 'Одоо бүлэг сонгох боломжгүй.',
+  'That group is not available for this roll.': 'Энэ хаялтаар тухайн бүлгийг сонгох боломжгүй.',
+  'Answer the proverb quiz before throwing.': 'Шагай хаяхаас өмнө зүйр цэцэн үгийн асуултад хариулна уу.',
+  'The race has ended.': 'Уралдаан дууссан байна.',
+  'There is no answerable proverb quiz.': 'Хариулах боломжтой зүйр цэцэн үгийн асуулт алга.',
+  'You do not own this proverb quiz.': 'Энэ асуултад хариулах эрхгүй байна.',
+  'Outdated proverb quiz submission.': 'Асуултын хариуны хугацаа дууссан байна.',
+  'Choose one of the displayed answers.': 'Харуулсан хариултуудаас нэгийг сонгоно уу.',
+  'Only the host can end the active race.': 'Идэвхтэй уралдааныг зөвхөн өрөөний эзэн дуусгана.'
+};
+const localizeServerError = message => SERVER_ERROR_TEXT[message] || 'Үйлдлийг гүйцэтгэж чадсангүй. Дахин оролдоно уу.';
 // Shared session/readiness and generation handling; game rules remain on the server.
 export function createMultiplayerSession(config, view, {
   ioFactory = globalThis.io, storage = createSessionStore(),
@@ -80,7 +107,7 @@ export function createMultiplayerSession(config, view, {
     socket.auth.sessionToken = null; playerId = null; sessionReady = false;
     invalidate(); render();
     console.error('[multiplayer:session-restoration] Saved token is invalid or the server session expired.');
-    view.onStatus('Saved session expired. Return to the multiplayer lobby to join.');
+    view.onStatus('Хадгалсан холболтын хугацаа дууссан байна. Олон төхөөрөмжийн өрөөнд дахин нэгдэнэ үү.');
   });
   socket.on(config.stateEvent, snapshot => {
     if (transitioning) return;
@@ -97,7 +124,7 @@ export function createMultiplayerSession(config, view, {
     if (state) retiredGames.add(state.id);
     invalidate(); render();
     storage.setItem('lan-current-game', JSON.stringify({ gameId, gameType: targetGame }));
-    view.onStatus('Host тоглоомыг '+(targetGame === 'horse' ? 'Морь уралдуулах' : 'Алаг мэлхий')+' болгон сольж байна...');
+    view.onStatus('Өрөөний эзэн тоглоомыг '+(targetGame === 'horse' ? 'Морь уралдуулах' : 'Алаг мэлхий')+' болгон сольж байна…');
     navigate(pages[targetGame]);
   }
   socket.on('game:switched', message => {
@@ -107,11 +134,11 @@ export function createMultiplayerSession(config, view, {
   socket.on('connect', () => { pending = null; restartPending = null; render(); });
   socket.on('disconnect', () => {
     connectionRevision++; sessionReady = false; invalidate();
-    render(); view.onStatus('Disconnected. Reconnecting to your saved seat...');
+    render(); view.onStatus('Холболт тасарлаа. Таны суудалд дахин холбогдож байна…');
   });
   socket.on('connect_error', error => {
     console.error('[multiplayer:socket-connection]', error);
-    render(); view.onStatus('Cannot reach the multiplayer server. Reconnecting...');
+    render(); view.onStatus('Олон төхөөрөмжийн серверт холбогдож чадсангүй. Дахин холбогдож байна…');
   });
   socket.on('lobby:state', lobby => {
     partyTrackLength = lobby.trackLength ?? partyTrackLength;
@@ -121,10 +148,10 @@ export function createMultiplayerSession(config, view, {
     if (lobby.started && lobby.selectedGame !== config.gameType && sessionReady && lobby.players?.some(p => p.id === playerId)) {
       enterGame(lobby.selectedGame, lobby.currentGameId); return;
     }
-    if (!lobby.started || lobby.selectedGame !== config.gameType) view.onStatus('No active game of this type. Return to the multiplayer lobby.');
+    if (!lobby.started || lobby.selectedGame !== config.gameType) view.onStatus('Энэ төрлийн идэвхтэй тоглоом алга. Олон төхөөрөмжийн өрөөнд буцна уу.');
     else if (!sessionReady) {
       console.error('[multiplayer:session-restoration] No server-issued player identity was restored.');
-      view.onStatus('Player session could not be restored. Return to the multiplayer lobby.');
+      view.onStatus('Тоглогчийн холболтыг сэргээж чадсангүй. Олон төхөөрөмжийн өрөөнд буцна уу.');
     }
   });
   function request(event, extra = {}, restarting = false) {
@@ -136,7 +163,7 @@ export function createMultiplayerSession(config, view, {
       if ((restarting ? restartPending : pending) !== requestToken || state.id !== requestToken.gameId || connectionRevision !== requestToken.connectionRevision) return;
       if (restarting) restartPending = null; else pending = null;
       render();
-      if (error || !response?.ok) view.onStatus(response?.error || 'The server did not respond. Check your connection.');
+      if (error || !response?.ok) view.onStatus(response?.error ? localizeServerError(response.error) : 'Сервер хариу өгөхгүй байна. Холболтоо шалгана уу.');
     });
     return true;
   }
@@ -160,7 +187,7 @@ export function createMultiplayerSession(config, view, {
       socket.timeout(5000).emit('game:switch', payload, (error, response) => {
         if (transitioning || switchPending !== requestToken || state.id !== requestToken.gameId || connectionRevision !== requestToken.connectionRevision) return;
         switchPending = null; render();
-        if (error || !response?.ok) view.onStatus(response?.error || 'The server did not respond. Check your connection.');
+        if (error || !response?.ok) view.onStatus(response?.error ? localizeServerError(response.error) : 'Сервер хариу өгөхгүй байна. Холболтоо шалгана уу.');
       });
       return true;
     },

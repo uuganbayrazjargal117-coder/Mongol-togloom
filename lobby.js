@@ -2,8 +2,13 @@ import { createSessionStore } from './session-storage.mjs';
 import { horseTrackOptions, isValidHorseRaceSelection } from './race-logic.mjs';
 (() => {
   const $ = id => document.getElementById(id);
+  function setConnectionStatus(message, state) {
+    const connection = $('connection');
+    connection.textContent = message;
+    connection.className = `connection-status connection-${state}`;
+  }
   if (typeof io !== 'function') {
-    $('connection').textContent = 'Server unavailable. Open this lobby from the running multiplayer website.';
+    setConnectionStatus('Сервер ажиллахгүй байна. Ажиллаж буй олон төхөөрөмжийн тоглоомын сайтаас өрөөг нээнэ үү.', 'error');
     return;
   }
   const sessionStore=createSessionStore();
@@ -50,13 +55,14 @@ import { horseTrackOptions, isValidHorseRaceSelection } from './race-logic.mjs';
     $('players').replaceChildren(...state.players.map(player => {
       const item = document.createElement('li');
       item.value = player.seat + 1;
-      item.textContent = `Seat ${player.seat + 1}: ${player.name}${player.id === state.hostId ? ' — Host' : ''}${player.id === playerId ? ' (you)' : ''}`;
+      item.textContent = `${player.seat + 1}-р байр: ${player.name}${player.id === state.hostId ? ' — Өрөөний эзэн' : ''}${player.id === playerId ? ' (та)' : ''}`;
       return item;
     }));
     $('empty').hidden = state.players.length > 0;
     $('player-name').disabled = Boolean(me) || pending;
     $('join').disabled = !socket.connected || Boolean(me) || pending || state.players.length >= state.maxPlayers;
-    $('join').textContent = me ? 'Joined' : 'Join Game';
+    $('join').textContent = me ? 'Нэгдсэн' : 'Өрөөнд нэгдэх';
+    $('join').classList.toggle('is-joined', Boolean(me));
     $('start').hidden = !isHost||state.started;
     $('resume').hidden=!(me&&state.started);
     if (preferredGame && isHost && !state.started && !initialSelectionDone && !selectionDraft &&
@@ -91,11 +97,11 @@ import { horseTrackOptions, isValidHorseRaceSelection } from './race-logic.mjs';
     $('start').disabled = !socket.connected || pending || state.started || settings.game !== state.selectedGame ||
       (state.selectedGame === 'horse' && !isValidHorseRaceSelection(state.horseCategory, state.trackLength));
     $('status').textContent = state.started
-      ? (me?'Your saved game is ready. Return without joining again.':'A game is already in progress.')
+      ? (me?'Таны тоглоом бэлэн байна. Дахин нэгдэхгүйгээр буцаж орно уу.':'Тоглоом хэдийн эхэлсэн байна.')
       : horseSelected && (!settings.horseCategory || settings.trackLength == null)
-        ? 'Уралдааны насны ангилал болон яг замын зайг сонгоно уу.'
-      : me ? (isHost ? 'You are the host. Start when everyone has joined.' : `Waiting for ${host?.name || 'the host'} to start.`)
-        : state.players.length >= state.maxPlayers ? 'The lobby is full.' : 'Enter your name and press Join Game.';
+        ? 'Насны ангилал болон замын зайг сонгоно уу.'
+      : me ? (isHost ? 'Та өрөөний эзэн. Бүгд нэгдсэний дараа тоглоомоо эхлүүлнэ үү.' : `${host?.name || 'Өрөөний эзэн'} тоглоом эхлүүлэхийг хүлээж байна.`)
+        : state.players.length >= state.maxPlayers ? 'Өрөө дүүрсэн байна.' : 'Нэрээ оруулаад «Өрөөнд нэгдэх» товчийг дарна уу.';
   }
 
   function request(event, payload) {
@@ -104,8 +110,8 @@ import { horseTrackOptions, isValidHorseRaceSelection } from './race-logic.mjs';
     render();
     const done = (error, response) => {
       pending = false;
-      if (error) $('error').textContent = 'The server did not respond. Reconnect or try again.';
-      else if (!response?.ok) $('error').textContent = response?.error || 'The request was rejected.';
+      if (error) $('error').textContent = 'Сервер хариу өгсөнгүй. Дахин холбогдох эсвэл оролдоно уу.';
+      else if (!response?.ok) $('error').textContent = response?.error || 'Хүсэлтийг зөвшөөрсөнгүй.';
       else if (event === 'lobby:join') {
         rememberedName = payload.name.trim();
         try { sessionStore.setItem('lan-player-name', rememberedName); } catch {}
@@ -117,7 +123,7 @@ import { horseTrackOptions, isValidHorseRaceSelection } from './race-logic.mjs';
   }
 
   socket.on('connect', () => {
-    $('connection').textContent = 'Connected to the multiplayer server.';
+    setConnectionStatus('Олон төхөөрөмжийн серверт холбогдлоо.', 'connected');
     $('error').textContent = '';
     pending = false;
     render();
@@ -138,11 +144,11 @@ import { horseTrackOptions, isValidHorseRaceSelection } from './race-logic.mjs';
   socket.on('disconnect', () => {
     state = { players: [], maxPlayers: 12, hostId: null, started: false, selectedGame: 'alag', trackLength: 18 };
     pending = false;
-    $('connection').textContent = 'Disconnected. Reconnecting… Your seat will be restored automatically.';
+    setConnectionStatus('Холболт тасарлаа. Дахин холбогдож байна… Таны байрыг автоматаар сэргээнэ.', 'reconnecting');
     render();
   });
   socket.on('connect_error', () => {
-    $('connection').textContent = 'Cannot reach the multiplayer server. Check your connection and reload this website.';
+    setConnectionStatus('Олон төхөөрөмжийн серверт холбогдож чадсангүй. Интернэтээ шалгаад хуудсыг дахин ачаална уу.', 'error');
     render();
   });
   $('join-form').addEventListener('submit', event => {
@@ -150,7 +156,7 @@ import { horseTrackOptions, isValidHorseRaceSelection } from './race-logic.mjs';
     if (!$('join').disabled) request('lobby:join', { name: $('player-name').value });
   });
   $('resume').addEventListener('click',navigateToGame);
-  socket.on('session:invalid',()=>{sessionStore.removeItem('lan-session-token');socket.auth.sessionToken=null;playerId=null;render();$('error').textContent='Saved session expired. Join again.';});
+  socket.on('session:invalid',()=>{sessionStore.removeItem('lan-session-token');socket.auth.sessionToken=null;playerId=null;render();$('error').textContent='Хадгалсан холболтын хугацаа дууссан байна. Дахин нэгдэнэ үү.';});
   $('start').addEventListener('click', () => {
     if (!$('start').disabled) request('lobby:start');
   });

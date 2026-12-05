@@ -15,11 +15,10 @@ function createHorseGame(roster, trackLength, publish, {
   const initialState = () => ({
     id: randomUUID(), hostId, gameType: 'horse', started: true, finished: false,
     endReason: null,
-    players: roster.map(p => ({ ...p, connected: true, position: 0, finished: false, hasThrown: false, facingForward: false })),
+    players: roster.map(p => ({ ...p, connected: true, position: 0, finished: false, hasThrown: false, facingForward: false, throwsSinceLastQuiz: 0 })),
     horseCategory, distanceKm: trackLength / 2, trackLength, finishPosition: trackLength + 1,
     currentPlayerId: roster[0].id, currentSeat: roster[0].seat,
     turnNumber: 1, phase: 'ready', faces: [], lastThrow: null,
-    personalTurns: Object.fromEntries(roster.map(p => [p.id, 1])),
     pendingQuiz: null, quizHistory: [], quizFeedback: null,
     ranking: [], winnerId: null
   });
@@ -39,7 +38,7 @@ function createHorseGame(roster, trackLength, publish, {
   };
   const broadcast = () => publish(snapshot());
   function repeatKey(question) {
-    return question.id === 'q28' || question.id === 'q32' ? 'q28-q32' : question.id;
+    return question.id;
   }
   function publicQuestion(question, playerId, turnId) {
     const choices = [...question.choices];
@@ -47,7 +46,7 @@ function createHorseGame(roster, trackLength, publish, {
       const j = randomChoice(i + 1);
       [choices[i], choices[j]] = [choices[j], choices[i]];
     }
-    return { questionId: question.id, turnId, playerId, personalTurn: state.personalTurns[playerId],
+    return { questionId: question.id, turnId, playerId, throwsSinceLastQuiz: state.players.find(p => p.id === playerId).throwsSinceLastQuiz,
       question: question.question, choices, answered: false, result: null };
   }
   function selectQuestion(playerId) {
@@ -73,13 +72,11 @@ function createHorseGame(roster, trackLength, publish, {
     state.currentSeat = player.seat;
     state.pendingQuiz = null;
     state.quizFeedback = null;
-    if (quizRequired(state.personalTurns[playerId])) selectQuestion(playerId);
+    if (quizRequired(player.throwsSinceLastQuiz)) selectQuestion(playerId);
     else state.phase = 'ready';
   }
-  function next(afterId, countCompleted = true) {
+  function next(afterId) {
     if (closed || state.finished) return;
-    const completed = state.players.find(p => p.id === afterId);
-    if (countCompleted && completed && !completed.finished) state.personalTurns[afterId] = (state.personalTurns[afterId] || 1) + 1;
     const start = state.players.findIndex(p => p.id === afterId);
     let nextPlayer;
     for (let offset = 1; offset <= state.players.length; offset++) {
@@ -129,13 +126,16 @@ function createHorseGame(roster, trackLength, publish, {
       return { ok: false, error: 'You cannot throw now. Wait for your current turn.' };
     }
     if (state.pendingQuiz) {
-      if (quizRequired(state.personalTurns[id]) && state.pendingQuiz.playerId === id &&
+      if (state.pendingQuiz.playerId === id &&
           state.pendingQuiz.answered && state.pendingQuiz.result === 'correct') {
         state.pendingQuiz = null;
         state.pendingQuizPrivate = null;
       } else {
         return { ok: false, error: 'Answer the proverb quiz before throwing.' };
       }
+    }
+    if (quizRequired(player.throwsSinceLastQuiz) && !state.pendingQuiz) {
+      return { ok: false, error: 'Answer the proverb quiz before throwing.' };
     }
     // No await between validation and locking the turn: concurrent requests cannot roll twice.
     state.phase = 'animating';
@@ -157,12 +157,19 @@ function createHorseGame(roster, trackLength, publish, {
       startedAt: Date.now(), animationEndsAt: Date.now() + animationMs
     };
     state.finished = state.ranking.length === state.players.length;
-    if (state.finished) state.endReason = 'finish';
+    if (state.finished) {
+      state.endReason = 'finish';
+      state.pendingQuiz = null;
+      state.pendingQuizPrivate = null;
+    }
     broadcast();
     const generation = state.id;
     animationTimer = setTimeout(() => {
       if (state.id !== generation) return;
+      player.throwsSinceLastQuiz++;
       if (state.finished) {
+        state.pendingQuiz = null;
+        state.pendingQuizPrivate = null;
         state.phase = 'finished';
         state.currentPlayerId = null;
         state.currentSeat = null;
@@ -176,7 +183,7 @@ function createHorseGame(roster, trackLength, publish, {
     if (closed || state.finished) return { ok: false, error: 'The race has ended.' };
     const pending = state.pendingQuiz;
     if (!pending || pending.answered) return { ok: false, error: 'There is no answerable proverb quiz.' };
-    if (pending.playerId !== id) return { ok: false, error: 'You do not own this proverb quiz.' };
+    if (pending.playerId !== id || state.currentPlayerId !== id || state.phase !== 'quiz') return { ok: false, error: 'You do not own this proverb quiz.' };
     if (request?.gameId !== state.id || request?.turnId !== pending.turnId ||
         request?.questionId !== pending.questionId) {
       return { ok: false, error: 'Outdated proverb quiz submission.' };
@@ -194,7 +201,8 @@ function createHorseGame(roster, trackLength, publish, {
     state.quizFeedback = { result: pending.result, turnId: pending.turnId };
     state.quizHistory = state.quizHistory || [];
     state.quizHistory.push({ questionId: question.id, turnId: pending.turnId,
-      playerId: id, personalTurn: state.personalTurns[id], correct });
+      playerId: id, throwsSinceLastQuiz: state.players.find(p => p.id === id).throwsSinceLastQuiz, correct });
+    state.players.find(p => p.id === id).throwsSinceLastQuiz = 0;
     if (correct) {
       state.phase = 'ready';
       broadcast();

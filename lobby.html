@@ -3,16 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Multiplayer Lobby — Шагайн наадам</title>
-  <link rel="stylesheet" href="lobby.css"><link rel="stylesheet" href="folk-ui.css">
+  <title>Олон төхөөрөмжийн тоглоом — Шагайн наадам</title>
+  <link rel="stylesheet" href="menu.css"><link rel="stylesheet" href="lobby.css"><link rel="stylesheet" href="folk-ui.css">
   <script src="/socket.io/socket.io.js" defer></script>
   <script type="module" src="lobby.js"></script>
 </head>
-<body>
+<body class="lobby-page">
+  <div class="roof" aria-hidden="true"></div><div class="beam" aria-hidden="true"></div><div class="lattice" aria-hidden="true"></div><div class="floor" aria-hidden="true"></div>
+  <div class="ger-decor decor-left" aria-hidden="true"><span class="pot"></span><span class="chest"></span></div><div class="ger-decor decor-right" aria-hidden="true"><span class="hanging"></span><span class="chest"></span></div>
   <main>
-    <a href="index.html">← Game menu</a>
-    <h1>Multiplayer Lobby</h1>
-    <p>Share this website URL to join from any network. The first player to join is the lobby host.</p>
+    <a class="lobby-back" href="index.html">← Үндсэн цэс</a>
+    <h1>Олон төхөөрөмжөөс тоглох</h1>
+    <p>Өөр төхөөрөмжөөс холбогдох тоглогчдод энэ холбоосыг илгээнэ үү. Эхэлж холбогдсон тоглогч өрөөний эзэн болно.</p>
     <fieldset id="game-settings">
       <legend>Тоглоомын тохиргоо · Зөвхөн хөтлөгч</legend>
       <label for="game-choice">Тоглоом</label>
@@ -34,22 +36,22 @@
       <select id="race-length" disabled hidden><option value="">Насны ангилал, зайг сонгоно уу</option></select>
     </fieldset>
     <form id="join-form">
-      <label for="player-name">Player name</label>
+      <label for="player-name">Тоглогчийн нэр</label>
       <div class="join-row">
-        <input id="player-name" name="name" maxlength="30" required autocomplete="nickname" placeholder="Your name">
-        <button id="join" type="submit" disabled>Join Game</button>
+        <input id="player-name" name="name" maxlength="30" required autocomplete="nickname" placeholder="Нэрээ оруулна уу">
+        <button id="join" type="submit" disabled>Өрөөнд нэгдэх</button>
       </div>
     </form>
-    <p id="connection" role="status">Connecting to the multiplayer server…</p>
-    <h2>Connected players <span id="player-count">0 / 12</span></h2>
+    <p id="connection" class="connection-status connection-reconnecting" role="status">Серверт холбогдож байна…</p>
+    <h2>Тоглогчид <span id="player-count">0 / 12</span></h2>
     <ol id="players" aria-live="polite"></ol>
-    <p id="empty">No players have joined yet.</p>
+    <p id="empty">Одоогоор тоглогч нэгдээгүй байна.</p>
     <button id="resume" type="button" hidden>Тоглолтдоо буцаж орох</button>
-    <button id="start" type="button" hidden disabled>Start Game</button>
+    <button id="start" type="button" hidden disabled>Тоглоом эхлүүлэх</button>
     <p id="status" role="status" aria-live="polite"></p>
     <p id="error" role="alert"></p>
-    <p class="note">Alag Melkhii: synchronized dice, group selection, scores and results. Horse Racing: synchronized throws, movement, turns and ranking.</p>
-    <noscript>Enable JavaScript to join the lobby.</noscript>
+    <p class="note">Алаг мэлхий: шоо, шагайн бүлэг сонголт, оноо болон үр дүн синхрончлогдоно. Морь уралдуулах: хаялт, хөдөлгөөн, ээлж болон байрыг синхрончлоно.</p>
+    <noscript>Өрөөнд нэгдэхийн тулд JavaScript-ийг идэвхжүүлнэ үү.</noscript>
   </main>
 </body>
 </html>
